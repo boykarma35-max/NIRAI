@@ -27,6 +27,20 @@ class Settings(BaseSettings):
     # CORS
     frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:3000")
     
+    # Database
+    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./nirai.db")
+    
+    # Redis
+    redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379")
+    
+    # Worker configuration
+    max_workers: int = int(os.getenv("MAX_WORKERS", "4"))
+    job_timeout: int = int(os.getenv("JOB_TIMEOUT", "3600"))  # 1 hour default
+    max_retries: int = int(os.getenv("MAX_RETRIES", "3"))
+    
+    # Webhook configuration
+    webhook_timeout: int = int(os.getenv("WEBHOOK_TIMEOUT", "30"))
+    
     # Directories
     base_dir: Path = Path(__file__).parent.parent
     uploads_dir: Path = base_dir / "uploads"
@@ -40,7 +54,14 @@ class Settings(BaseSettings):
     
     def create_directories(self) -> None:
         """Create necessary directories if they don't exist."""
-        for directory in [self.uploads_dir, self.videos_dir, self.temp_dir, self.logs_dir]:
+        directories = [
+            self.uploads_dir,
+            self.videos_dir,
+            self.temp_dir,
+            self.logs_dir,
+            self.base_dir / "logs" / "celery"
+        ]
+        for directory in directories:
             directory.mkdir(parents=True, exist_ok=True)
 
 
