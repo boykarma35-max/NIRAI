@@ -7,6 +7,8 @@ import logging
 from app.config import settings, get_logger
 from app.routes import router
 from app.models import ErrorResponse
+from app.database import create_tables
+from app.worker import app as celery_app  # Import Celery app
 
 logger = get_logger(__name__)
 
@@ -15,6 +17,9 @@ logging.basicConfig(
     level=getattr(logging, settings.log_level),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
+
+# Initialize database
+create_tables()
 
 app = FastAPI(
     title=settings.api_title,
