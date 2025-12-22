@@ -1,5 +1,6 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException, Query, Depends, status
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Any
 from pathlib import Path
@@ -11,8 +12,7 @@ from app.models import (
     JobStatusResponse, GenerationResponse, ErrorResponse, DownloadResponse,
     JobStatus, JobPriority, JobType, BatchJobStatusResponse, QueueStatsResponse
 )
-from app.database import get_db, VideoGenerationJob, BatchJob
-from app.database import JobStatus as DBJobStatus, JobPriority as DBJobPriority, JobType as DBJobType
+from app.database import get_db, GenerationJob, BatchJob, SYSTEM_USER_ID
 from app.storage import FileStore
 from app.config import settings, get_logger
 from app.worker import process_video_generation, trigger_webhook
@@ -90,11 +90,19 @@ async def image_to_video(
         
         # Create job in database
         job_id = str(uuid.uuid4())
-        job = VideoGenerationJob(
+        job = GenerationJob(
             id=job_id,
+            user_id=SYSTEM_USER_ID,
             job_type=JobType.IMAGE_TO_VIDEO,
             status=JobStatus.PENDING,
             priority=priority,
+            input_data={
+                "file_id": file_id,
+                "motion_intensity": motion_intensity,
+                "duration": duration,
+                "fps": fps,
+            },
+            output_path=None,
             file_id=file_id,
             motion_intensity=motion_intensity,
             duration=duration,
@@ -157,11 +165,19 @@ async def text_to_video(
     try:
         # Create job in database
         job_id = str(uuid.uuid4())
-        job = VideoGenerationJob(
+        job = GenerationJob(
             id=job_id,
+            user_id=SYSTEM_USER_ID,
             job_type=JobType.TEXT_TO_VIDEO,
             status=JobStatus.PENDING,
             priority=request.priority or JobPriority.MEDIUM,
+            input_data={
+                "prompt": request.prompt,
+                "duration": request.duration,
+                "fps": request.fps,
+                "style": request.style,
+            },
+            output_path=None,
             prompt=request.prompt,
             duration=request.duration,
             fps=request.fps,
@@ -220,11 +236,17 @@ async def image_generation(
     try:
         # Create job in database
         job_id = str(uuid.uuid4())
-        job = VideoGenerationJob(
+        job = GenerationJob(
             id=job_id,
+            user_id=SYSTEM_USER_ID,
             job_type=JobType.IMAGE_GENERATION,
             status=JobStatus.PENDING,
             priority=request.priority or JobPriority.MEDIUM,
+            input_data={
+                "prompt": request.prompt,
+                "style": request.style,
+            },
+            output_path=None,
             prompt=request.prompt,
             style=request.style,
             progress=0,
@@ -304,11 +326,14 @@ async def create_batch_job(
             job_id = str(uuid.uuid4())
             job_type = job_data.get("type", "text_to_video")
             
-            job = VideoGenerationJob(
+            job = GenerationJob(
                 id=job_id,
+                user_id=SYSTEM_USER_ID,
                 job_type=JobType(job_type),
                 status=JobStatus.PENDING,
                 priority=request.priority or JobPriority.MEDIUM,
+                input_data=job_data,
+                output_path=None,
                 batch_id=batch_id,
                 prompt=job_data.get("prompt"),
                 duration=job_data.get("duration", 5),
@@ -368,7 +393,7 @@ async def get_job_status(
     - **job_id**: The unique job identifier
     """
     try:
-        job = db.query(VideoGenerationJob).filter(VideoGenerationJob.id == job_id).first()
+        job = db.query(GenerationJob).filter(GenerationJob.id == job_id).first()
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         
@@ -415,7 +440,7 @@ async def get_batch_status(
             raise HTTPException(status_code=404, detail="Batch not found")
         
         # Get all jobs in the batch
-        jobs = db.query(VideoGenerationJob).filter(VideoGenerationJob.batch_id == batch_id).all()
+        jobs = db.query(GenerationJob).filter(GenerationJob.batch_id == batch_id).all()
         
         job_responses = [
             JobStatusResponse(
@@ -464,34 +489,34 @@ async def get_queue_stats(db: Session = Depends(get_db)):
     """
     try:
         # Get counts by status
-        total_pending = db.query(VideoGenerationJob).filter(
-            VideoGenerationJob.status == JobStatus.PENDING
+        total_pending = db.query(GenerationJob).filter(
+            GenerationJob.status == JobStatus.PENDING
         ).count()
         
-        total_processing = db.query(VideoGenerationJob).filter(
-            VideoGenerationJob.status == JobStatus.PROCESSING
+        total_processing = db.query(GenerationJob).filter(
+            GenerationJob.status == JobStatus.PROCESSING
         ).count()
         
-        total_completed = db.query(VideoGenerationJob).filter(
-            VideoGenerationJob.status == JobStatus.COMPLETED
+        total_completed = db.query(GenerationJob).filter(
+            GenerationJob.status == JobStatus.COMPLETED
         ).count()
         
-        total_failed = db.query(VideoGenerationJob).filter(
-            VideoGenerationJob.status == JobStatus.FAILED
+        total_failed = db.query(GenerationJob).filter(
+            GenerationJob.status == JobStatus.FAILED
         ).count()
         
         # Get queue length by priority
         queue_length_by_priority = {}
         for priority in JobPriority:
-            count = db.query(VideoGenerationJob).filter(
-                VideoGenerationJob.status == JobStatus.PENDING,
-                VideoGenerationJob.priority == priority
+            count = db.query(GenerationJob).filter(
+                GenerationJob.status == JobStatus.PENDING,
+                GenerationJob.priority == priority
             ).count()
             queue_length_by_priority[priority.value] = count
         
         # Calculate average wait time for pending jobs
-        pending_jobs = db.query(VideoGenerationJob).filter(
-            VideoGenerationJob.status == JobStatus.PENDING
+        pending_jobs = db.query(GenerationJob).filter(
+            GenerationJob.status == JobStatus.PENDING
         ).all()
         
         if pending_jobs:
@@ -563,7 +588,7 @@ async def health_check(db: Session = Depends(get_db)):
     """Health check endpoint."""
     try:
         # Test database connection
-        db.execute("SELECT 1")
+        db.execute(text("SELECT 1"))
         
         return {
             "status": "healthy",
