@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     
     # Database
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./nirai.db")
+    auto_create_db: bool = os.getenv("AUTO_CREATE_DB", "true").lower() == "true"
+
+    # SQLAlchemy connection pooling (primarily for PostgreSQL)
+    db_pool_size: int = int(os.getenv("DB_POOL_SIZE", "5"))
+    db_max_overflow: int = int(os.getenv("DB_MAX_OVERFLOW", "10"))
+    db_pool_timeout: int = int(os.getenv("DB_POOL_TIMEOUT", "30"))
+    db_pool_recycle: int = int(os.getenv("DB_POOL_RECYCLE", "1800"))
     
     # Redis
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379")

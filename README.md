@@ -59,9 +59,31 @@ Edit `.env` with your configuration:
 ENVIRONMENT=development
 DEBUG=true
 LOG_LEVEL=INFO
+
+# Database
+DATABASE_URL=sqlite:///./nirai.db
+AUTO_CREATE_DB=true
+
+# Uploads
 MAX_UPLOAD_SIZE=104857600
 ALLOWED_EXTENSIONS=jpg,jpeg,png,gif
+
+# Frontend
 FRONTEND_URL=http://localhost:3000
+```
+
+## Database Migrations (Alembic)
+
+Apply the latest schema:
+
+```bash
+alembic upgrade head
+```
+
+Generate a new migration (after editing SQLAlchemy models):
+
+```bash
+alembic revision --autogenerate -m "describe change"
 ```
 
 ## Running the Server
