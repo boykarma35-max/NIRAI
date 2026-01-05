@@ -607,3 +607,94 @@ async def health_check(db: Session = Depends(get_db)):
         }
     finally:
         db.close()
+
+
+@router.get("/models/status")
+async def get_models_status():
+    """Get status of all AI models.
+    
+    Returns the health status, capabilities, and metrics for each available model.
+    """
+    try:
+        from app.ai_models.integration import get_content_generator
+        
+        generator = get_content_generator()
+        
+        # Initialize if not already done
+        if generator._factory is None:
+            import asyncio
+            asyncio.run(generator.initialize())
+        
+        return {
+            "models": generator.get_model_status(),
+            "cache_stats": {
+                "enabled": settings.cache_enabled,
+                "ttl": settings.cache_ttl,
+            },
+            "rate_limiting": {
+                "enabled": settings.rate_limit_enabled,
+            }
+        }
+    
+    except Exception as e:
+        logger.error(f"Error getting model status: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to get model status: {str(e)}")
+
+
+@router.get("/models/configs")
+async def get_model_configs(db: Session = Depends(get_db)):
+    """Get all model configurations stored in the database.
+    
+    Returns the configuration for each AI model including temperature and parameters.
+    """
+    try:
+        from app.database import ModelConfig
+        from app.ai_models.config import ConfigManager
+        
+        config_manager = ConfigManager(db)
+        configs = config_manager.get_all_configs()
+        
+        return {
+            "configs": [
+                {
+                    "model_name": c.model_name,
+                    "provider": c.provider,
+                    "temperature": c.temperature,
+                    "parameters": c.parameters,
+                    "source": c.source.value if hasattr(c.source, 'value') else c.source,
+                    "enabled": c.enabled,
+                    "priority": c.priority,
+                }
+                for c in configs
+            ]
+        }
+    
+    except Exception as e:
+        logger.error(f"Error getting model configs: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to get model configs: {str(e)}")
+    finally:
+        db.close()
+
+
+@router.post("/models/seed-configs")
+async def seed_model_configs(db: Session = Depends(get_db)):
+    """Seed default model configurations in the database.
+    
+    Creates initial configurations for all supported AI models.
+    """
+    try:
+        from app.ai_models.config import ConfigManager
+        
+        config_manager = ConfigManager(db)
+        config_manager.initialize_default_configs()
+        
+        return {
+            "success": True,
+            "message": "Model configurations seeded successfully"
+        }
+    
+    except Exception as e:
+        logger.error(f"Error seeding model configs: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to seed model configs: {str(e)}")
+    finally:
+        db.close()
